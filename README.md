@@ -1,6 +1,6 @@
 # SEO Command Centre
 
-One dashboard for two separate projects: IPG and WorldEmp. It holds the 90-day plans, a weekly blog plan, targets and monthly reports.
+One dashboard for two separate projects: IPG and WorldEmp. It holds the 90-day plans, a weekly blog plan, a weekly page update plan, targets and monthly reports.
 
 ## Before you publish: who can see it
 
@@ -34,7 +34,7 @@ About a minute later the report and the targets are updated. Do not rename or op
 
 ## Change a plan
 
-Edit the Excel file in `projects/<project>/plan` and upload it under the same name. Ticks are linked to week and task number, so change the text freely but do not renumber tasks. Each plan folder holds one plan and one file with "blog" in its name.
+Edit the Excel file in `projects/<project>/plan` and upload it under the same name. Ticks are linked to week and task number, so change the text freely but do not renumber tasks. Each plan folder holds one plan, one file with "blog" in its name and one with "page-update" in its name.
 
 `config.json` holds the start dates, the target definitions and the groups of pages used in the report.
 

@@ -137,7 +137,8 @@ function message(id, ops) {
 /* ---------- plan model ---------- */
 const STATUSES = ["To do", "In progress", "Blocked", "Done"];
 const norm = (s) => (STATUSES.includes(s) ? s : "To do");
-const raws = (p) => [...p.tasks, ...p.blogs.filter((b) => !b.task),
+const extras = (p) => [...p.blogs, ...p.updates];
+const raws = (p) => [...p.tasks, ...extras(p).filter((b) => !b.task),
   ...Object.entries(p.store.doc.custom || {}).map(([id, c]) => ({ id, kind: "custom", mode: "Added", time: "", done_when: "", steps: [], status: "To do", ...c, from: c.week, to: c.week }))];
 const find = (p, id) => raws(p).find((t) => t.id === id);
 function view(p, t) {
@@ -149,8 +150,7 @@ function view(p, t) {
   v.done = v.status === "Done";
   v.due = plusDays(p.start_date, v.to * 7 - 3);
   v.late = !v.done && today() >= plusDays(p.start_date, v.to * 7);
-  const blog = p.blogs.find((b) => b.task === t.id);
-  if (blog) v.blog = blog;
+  v.extra = extras(p).find((b) => b.task === t.id);
   return v;
 }
 const all = (p) => raws(p).map((t) => view(p, t));
@@ -207,12 +207,13 @@ function taskRow(p, t, opts = {}) {
         onchange: (e) => { const on = e.target.checked; e.target.checked = t.done; setStatus(p, t, on ? "Done" : t.ticked ? "In progress" : "To do"); } }),
       h("div", {},
         h("button", { class: "name", "data-k": "n" + key, "aria-expanded": String(open), "aria-controls": panel, onclick: () => { open ? ui.open.delete(key) : ui.open.add(key); render(); } }, t.title),
-        t.kind === "blog" ? h("div", { class: "small muted" }, t.english) : t.blog ? h("div", { class: "small muted" }, "Blog topic: ", t.blog.title) : null,
+        t.kind === "blog" ? h("div", { class: "small muted" }, t.english) : t.kind === "page" ? h("div", { class: "small muted" }, t.page)
+          : t.extra ? h("div", { class: "small muted" }, t.extra.kind === "blog" ? `Blog topic: ${t.extra.title}` : `Page: ${t.extra.page}`) : null,
         t.detail ? h("div", { class: "small muted" }, rich(p, t.detail)) : null,
         h("div", { class: "meta" },
           t.mode && t.mode !== "Setup" ? h("span", {}, h("b", {}, t.mode)) : null,
-          opts.week || t.from !== t.to || t.late ? h("span", {}, t.from < 1 ? "Before week 1" : `${weekName(t)} (${t.late ? "was " : ""}due ${fmtDay(t.kind === "blog" && !t.moved ? t.date : t.due)})`)
-            : t.kind === "blog" && !t.moved ? h("span", {}, `Publish ${fmtDay(t.date)}`) : null,
+          opts.week || t.from !== t.to || t.late ? h("span", {}, t.from < 1 ? "Before week 1" : `${weekName(t)} (${t.late ? "was " : ""}due ${fmtDay(t.date && !t.moved ? t.date : t.due)})`)
+            : t.date && !t.moved ? h("span", {}, `${t.kind === "blog" ? "Publish" : "Update"} ${fmtDay(t.date)}`) : null,
           t.owner ? h("span", {}, t.owner) : h("span", {}, "No owner yet"),
           t.time ? h("span", {}, t.time) : null,
           t.steps.length ? h("span", {}, `${t.ticked}/${t.steps.length} steps`) : null,
@@ -225,7 +226,7 @@ function taskRow(p, t, opts = {}) {
 function taskMore(p, t, key, panel) {
   const field = (label, name, attrs = {}) => h("label", {}, label, h("input", { type: "text", value: t[name], "data-k": name + key, ...attrs, onchange: (e) => edit(p, t.id, { [name]: e.target.value.trim() || (t.kind !== "blog" && name === "owner" ? "" : null) }) }));
   return h("div", { class: "more", id: panel },
-    t.kind === "blog" ? blogFacts(p, t) : null,
+    t.kind === "blog" ? blogFacts(p, t) : t.kind === "page" ? pageFacts(p, t) : null,
     t.steps.length ? h("ul", { class: "steps" }, t.steps.map((s, i) => h("li", {}, h("label", { class: s.on ? "on" : "" },
       h("input", { type: "checkbox", class: "tick s", checked: s.on, "data-k": `s${i}${key}`, onchange: (e) => { const on = e.target.checked; e.target.checked = s.on; tickStep(p, t, i, on); } }),
       h("span", {}, rich(p, s.text)))))) : null,
@@ -233,7 +234,7 @@ function taskMore(p, t, key, panel) {
     h("div", { class: "fields" },
       h("label", {}, "Status", h("select", { value: t.status, "data-k": "st" + key, onchange: (e) => setStatus(p, t, e.target.value) }, STATUSES.map((s) => h("option", { value: s, ...(s === t.status ? { selected: true } : {}) }, s)))),
       field("Owner", "owner", { placeholder: "Name" }),
-      t.kind === "blog" || t.blog ? field("Published link", "url", { placeholder: "https://…", inputmode: "url" }) : null),
+      t.kind === "blog" || t.extra?.kind === "blog" ? field("Published link", "url", { placeholder: "https://…", inputmode: "url" }) : null),
     h("label", { class: "wide" }, "Notes", h("textarea", { "data-k": "no" + key, onchange: (e) => edit(p, t.id, { notes: e.target.value.trim() || null }) }, t.notes)),
     h("div", { class: "row" },
       !t.done && t.kind !== "setup" ? h("button", { class: "btn", onclick: () => edit(p, t.id, { week: Math.max(t.from + 1, t.late ? nowWeek(p) - (t.to - t.from) : 0) }) }, t.late ? "Move to this week" : "Move to next week") : null,
@@ -249,6 +250,24 @@ function blogFacts(p, b) {
     h("dt", {}, "Search data"), h("dd", {}, b.evidence),
     h("dt", {}, "What to cover"), h("dd", {}, h("ul", {}, b.cover.map((c) => h("li", {}, c)))),
     h("dt", {}, b.type === "Update existing" ? "Page to update" : "Link to"), h("dd", {}, h("a", { href: siteUrl(p, b.link), target: "_blank", rel: "noopener noreferrer" }, b.link)));
+}
+function copyBtn(text, label = "Copy") {
+  return h("button", { class: "link small", onclick: async (e) => { const b = e.target; try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch { b.textContent = "Select the text to copy it"; } setTimeout(() => (b.textContent = label), 2000); } }, label);
+}
+function pageFacts(p, u) {
+  const months = Object.entries(u.history).slice(-6), done = view(p, find(p, u.task || u.id)).done_at.slice(0, 7), plan = u.part_of && find(p, u.part_of);
+  return h("dl", {},
+    h("dt", {}, "Page"), h("dd", {}, h("a", { href: siteUrl(p, u.page), target: "_blank", rel: "noopener noreferrer" }, u.page)),
+    h("dt", {}, "Why now"), h("dd", {}, u.why),
+    plan ? [h("dt", {}, "In the plan"), h("dd", {}, "Part of ", h("a", { href: `#/${p.id}/week/${clampWeek(p, view(p, plan).from)}`, onclick: () => ui.open.add(plan.id) }, `“${plan.title}”`), ". That task has its own tick.")] : null,
+    h("dt", {}, "Main search"), h("dd", {}, u.search),
+    u.also ? [h("dt", {}, "Also aims at"), h("dd", {}, u.also)] : null,
+    h("dt", {}, "Numbers before"), h("dd", {}, u.evidence),
+    u.title_now ? [h("dt", {}, "Title now"), h("dd", {}, u.title_now)] : null,
+    h("dt", {}, "New title"), h("dd", {}, h("b", {}, u.new_title), " ", copyBtn(u.new_title)),
+    h("dt", {}, "New description"), h("dd", {}, u.new_description, " ", copyBtn(u.new_description)),
+    u.changes.length ? [h("dt", {}, "What to change"), h("dd", {}, h("ul", {}, u.changes.map((c) => h("li", {}, rich(p, c)))))] : null,
+    months.length ? [h("dt", {}, "Results per month"), h("dd", {}, table(["Month", "Clicks", "Views", "Position"], months.map(([m, x]) => [fmtMonth(m) + (m === done ? " (updated)" : ""), x.clicks, x.impressions.toLocaleString("en-GB"), x.position?.toFixed(1) ?? "–"])))] : null);
 }
 const listOf = (p, items, opts) => h("div", { class: "list" }, items.map((t) => taskRow(p, t, opts)));
 
@@ -269,7 +288,7 @@ const progress = (items) => { const d = items.filter((t) => t.done).length; retu
 function pageOverview() {
   return [head("Both projects", "Each project keeps its own plan, blog calendar, targets and reports. Nothing is added together here."),
     h("div", { class: "two" }, Object.values(projects).map((p) => {
-      const items = all(p), pr = progress(items), w = nowWeek(p), cw = clampWeek(p, w), blogs = blogViews(p), late = items.filter((t) => t.late).length;
+      const items = all(p), pr = progress(items), w = nowWeek(p), cw = clampWeek(p, w), blogs = extraViews(p, p.blogs), late = items.filter((t) => t.late).length;
       const next = items.filter((t) => !t.done && t.from <= cw && (t.kind !== "setup" || w < 1 || t.late)).sort(order)[0];
       const ms = fullMonths(p), m = ms[ms.length - 1], tot = m && p.report.totals[m], prev = m && p.report.totals[monthsBack(m, 1)];
       return h("div", { class: "panel space", "data-project": p.id },
@@ -283,7 +302,7 @@ function pageOverview() {
         h("div", { class: "row" }, h("a", { class: "btn", href: `#/${p.id}/week` }, "Open tasks"), h("a", { class: "btn", href: `#/${p.id}/report` }, "Open report")));
     }))];
 }
-const rank = { Setup: 0, Primary: 1, "": 1, Xylem: 2, Secondary: 3, Added: 4, Blog: 5 };
+const rank = { Setup: 0, Primary: 1, "": 1, Xylem: 2, Secondary: 3, Added: 4, "Page update": 5, Blog: 6 };
 const order = (a, b) => (rank[a.mode] ?? 4) - (rank[b.mode] ?? 4) || a.from - b.from;
 
 function pageWeek(p, arg) {
@@ -291,7 +310,7 @@ function pageWeek(p, arg) {
   const mine = items.filter((t) => t.from <= w && t.to >= w && t.from > 0).sort(order), late = isNow ? items.filter((t) => t.late && !(t.from <= w && t.to >= w)).sort((a, b) => a.from - b.from) : [];
   const setup = items.filter((t) => t.kind === "setup"), showSetup = setup.length && w === 1 && (now < 1 || setup.some((t) => !t.done));
   const lateRest = showSetup ? late.filter((t) => t.kind !== "setup") : late;
-  const plan = mine.filter((t) => t.kind !== "blog"), blog = mine.filter((t) => t.kind === "blog");
+  const plan = mine.filter((t) => !["blog", "page"].includes(t.kind)), blog = mine.filter((t) => t.kind === "blog"), upd = mine.filter((t) => t.kind === "page");
   return [run(p, w, (n) => `#/${p.id}/week/${n}`),
     now < 1 && w === 1 ? h("p", { class: "note plain" }, `The plan starts on ${day(p.start_date).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}. `, setup.length ? "Use the days before it for the access and setup list below." : "This is a preview of week 1.") : null,
     p.start_date_assumed && w === 1 ? h("p", { class: "note" }, `The Money Map gives week numbers but no dates. Week 1 is set to ${fmtDay(p.start_date)}, the same as IPG. You can change it in config.json.`) : null,
@@ -299,15 +318,16 @@ function pageWeek(p, arg) {
     lateRest.length ? h("section", {}, h("h2", {}, "Overdue from earlier weeks"), listOf(p, lateRest, { week: true })) : null,
     showSetup ? h("section", {}, h("div", { class: "sec" }, h("h2", {}, "Before week 1: access and setup"), h("span", { class: "small muted" }, `${setup.filter((t) => t.done).length} of ${setup.length} done`)), listOf(p, setup)) : null,
     h("section", {}, h("div", { class: "sec" }, h("h2", {}, "Tasks"), h("span", { class: "small muted" }, `${plan.filter((t) => t.done).length} of ${plan.length} done`)), plan.length ? listOf(p, plan) : h("p", { class: "muted" }, "No tasks planned this week.")),
+    upd.length ? h("section", {}, h("h2", {}, "Page to update this week"), listOf(p, upd)) : null,
     blog.length ? h("section", {}, h("h2", {}, "Blog this week"), listOf(p, blog)) : null];
 }
 
 function pagePlan(p) {
   const items = all(p), f = items.filter((t) => (!ui.status || (ui.status === "Overdue" ? t.late : t.status === ui.status)) && (!ui.week || (t.from <= +ui.week && t.to >= +ui.week))
-    && (!ui.q || [t.title, t.owner, t.notes, t.mode, ...t.steps.map((s) => s.text)].join(" ").toLowerCase().includes(ui.q.toLowerCase())));
+    && (!ui.q || [t.title, t.page, t.owner, t.notes, t.mode, ...t.steps.map((s) => s.text)].join(" ").toLowerCase().includes(ui.q.toLowerCase())));
   const pr = progress(items), pick = (key, label, opts) => h("select", { "aria-label": label, "data-k": "f" + key, onchange: (e) => { ui[key] = e.target.value; render(); } }, opts.map(([v, t]) => h("option", { value: v, ...(String(ui[key]) === String(v) ? { selected: true } : {}) }, t)));
   const weeks = [...new Set(f.map((t) => t.from))].sort((a, b) => a - b);
-  return [head("Full plan", `${pr.d} of ${plural(pr.n, "item")} done (${pr.pct}%). Includes the weekly blogs.`,
+  return [head("Full plan", `${pr.d} of ${plural(pr.n, "item")} done (${pr.pct}%). Includes the weekly blogs and page updates.`,
       ["list", "board"].map((v) => h("button", { class: "btn", "aria-pressed": String(ui.view === v), "data-k": "v" + v, onclick: () => { ui.view = v; render(); } }, v === "list" ? "List" : "Board")),
       h("button", { class: "btn", onclick: () => addTask(p, clampWeek(p, nowWeek(p))) }, "Add task")),
     h("div", { class: "row", style: "margin-bottom:18px" },
@@ -333,23 +353,30 @@ function board(p, items) {
   }));
 }
 
-function blogViews(p) {
-  return p.blogs.map((b) => { if (!b.task) return view(p, b); const t = view(p, find(p, b.task)); return { ...t, blog: b, late: t.late }; });
-}
+const extraViews = (p, items) => items.map((b) => (b.task ? view(p, find(p, b.task)) : view(p, b)));
 function pageBlog(p) {
-  const vs = blogViews(p), done = vs.filter((v) => v.done).length;
+  const vs = extraViews(p, p.blogs), done = vs.filter((v) => v.done).length;
   return [head("Blog plan", `One blog a week. ${done} of ${vs.length} published.${p.id === "ipg" ? " Weeks with a Xylem blog use that slot, so there is never a second blog in the same week." : ""}`),
-    h("div", { class: "list" }, vs.map((v) => {
-      if (v.kind === "blog") return taskRow(p, v, { scope: "blog", week: true });
-      const b = v.blog, key = "blog" + v.id, open = ui.open.has(key);
+    extraList(p, vs, "blog")];
+}
+function pageUpdates(p) {
+  const vs = extraViews(p, p.updates), done = vs.filter((v) => v.done).length, shared = p.updates.some((u) => u.task);
+  return [head("Page Update Updation", `One existing page to improve each week. ${done} of ${vs.length} updated.${shared ? " When the plan already has a task for that page, it is the same task here, so you never do or tick it twice." : ""}`),
+    extraList(p, vs, "page")];
+}
+/* A list of blogs or page updates. Items that are also a plan task show the plan task's tick and status. */
+function extraList(p, vs, kind) {
+  return h("div", { class: "list" }, vs.map((v) => {
+      if (v.kind === kind) return taskRow(p, v, { scope: kind, week: true });
+      const b = v.extra, key = kind + v.id, open = ui.open.has(key);
       return h("div", { class: "task" + (v.done ? " isdone" : "") },
         h("div", { class: "top" },
-          h("input", { type: "checkbox", class: "tick", checked: v.done, "data-k": "t" + key, "aria-label": `Published: ${b.title}`, onchange: (e) => { const on = e.target.checked; e.target.checked = v.done; setStatus(p, v, on ? "Done" : v.ticked ? "In progress" : "To do"); } }),
-          h("div", {}, h("button", { class: "name", "data-k": "n" + key, "aria-expanded": String(open), onclick: () => { open ? ui.open.delete(key) : ui.open.add(key); render(); } }, b.title), h("div", { class: "small muted" }, b.english),
-            h("div", { class: "meta" }, h("span", {}, h("b", {}, b.type)), h("span", {}, `${weekName(v)} (${v.late ? "was " : ""}due ${fmtDay(v.moved ? v.due : b.date)})`), h("span", {}, v.owner || "No owner yet"), h("span", {}, `${v.ticked}/${v.steps.length} steps`))),
+          h("input", { type: "checkbox", class: "tick", checked: v.done, "data-k": "t" + key, "aria-label": `${kind === "blog" ? "Published" : "Updated"}: ${b.title}`, onchange: (e) => { const on = e.target.checked; e.target.checked = v.done; setStatus(p, v, on ? "Done" : v.ticked ? "In progress" : "To do"); } }),
+          h("div", {}, h("button", { class: "name", "data-k": "n" + key, "aria-expanded": String(open), onclick: () => { open ? ui.open.delete(key) : ui.open.add(key); render(); } }, b.title), h("div", { class: "small muted" }, kind === "blog" ? b.english : b.page),
+            h("div", { class: "meta" }, h("span", {}, h("b", {}, kind === "blog" ? b.type : "Plan task")), h("span", {}, `${weekName(v)} (${v.late ? "was " : ""}due ${fmtDay(v.moved ? v.due : b.date)})`), h("span", {}, v.owner || "No owner yet"), h("span", {}, `${v.ticked}/${v.steps.length} steps`))),
           statusPill(v)),
-        open ? h("div", { class: "more" }, blogFacts(p, b), h("p", { class: "small muted" }, "This is the plan task ", h("a", { href: `#/${p.id}/week/${clampWeek(p, v.from)}`, onclick: () => ui.open.add(v.id) }, `“${v.title}”`), ". Ticking it here ticks it there too.")) : null);
-    }))];
+        open ? h("div", { class: "more" }, kind === "blog" ? blogFacts(p, b) : pageFacts(p, b), h("p", { class: "small muted" }, "This is the plan task ", h("a", { href: `#/${p.id}/week/${clampWeek(p, v.from)}`, onclick: () => ui.open.add(v.id) }, `“${v.title}”`), ". Ticking it here ticks it there too.")) : null);
+    }));
 }
 
 /* targets */
@@ -518,7 +545,7 @@ function signIn() {
 async function whoami() { try { const r = await fetch("https://api.github.com/user", { headers: gh.head() }); me = r.ok ? (await r.json()).login : null; } catch { me = null; } }
 
 /* ---------- shell ---------- */
-const pagesOf = (p) => [["week", "This week"], ["plan", "Full plan"], ["blog", "Blog plan"], ["targets", "Targets"], ["report", "Report"], p.questions.length ? ["strategy", "Strategy"] : ["playbook", "Playbook"], ...(p.questions.length ? [["questions", "Open questions"]] : [])];
+const pagesOf = (p) => [["week", "This week"], ["plan", "Full plan"], ["blog", "Blog plan"], ...(p.updates.length ? [["pages", "Page Update Updation"]] : []), ["targets", "Targets"], ["report", "Report"], p.questions.length ? ["strategy", "Strategy"] : ["playbook", "Playbook"], ...(p.questions.length ? [["questions", "Open questions"]] : [])];
 function shell(pid, page) {
   const cur = (href) => (href === (pid ? `#/${pid}/${page}` : "#/") ? "page" : null);
   $("#side").replaceChildren(h("div", { class: "brand" }, site.title), h("a", { href: "#/", "aria-current": cur("#/") }, "Both projects"),
@@ -539,7 +566,7 @@ function render(background) {
   const [pid, page, arg] = route(), p = projects[pid];
   if (p) document.body.dataset.project = pid; else delete document.body.dataset.project;
   shell(pid, page); charts = []; hideTip();
-  const make = { week: pageWeek, plan: pagePlan, blog: pageBlog, targets: pageTargets, report: pageReport, questions: pageQuestions,
+  const make = { week: pageWeek, plan: pagePlan, blog: pageBlog, pages: pageUpdates, targets: pageTargets, report: pageReport, questions: pageQuestions,
     playbook: (q, a) => pageLibrary(q, "Playbook", "Briefs and emails to copy, page templates and how-to steps. The weekly tasks link straight to these.", a), strategy: (q, a) => pageLibrary(q, "Strategy", "The thinking behind the plan, from the Money Map.", a) }[page];
   $("#main").replaceChildren(...(p ? make(p, arg) : pageOverview()).flat(Infinity).filter(Boolean));
   charts.forEach((c) => c());

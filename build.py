@@ -36,12 +36,15 @@ def rows_of(ws):
 def plan_files(folder):
     files = [p for p in sorted((folder / "plan").glob("*.xlsx")) if not p.name.startswith("~$")]
     blog = [p for p in files if "blog" in p.name.lower()]
-    main = [p for p in files if p not in blog]
+    pages = [p for p in files if "page-update" in p.name.lower()]
+    main = [p for p in files if p not in blog and p not in pages]
     if len(main) != 1:
         raise SystemExit(f"{folder.name}/plan needs exactly one plan workbook, found {len(main)}: {[p.name for p in main]}")
     if len(blog) > 1:
         raise SystemExit(f"{folder.name}/plan has more than one blog plan: {[p.name for p in blog]}")
-    return main[0], (blog[0] if blog else None)
+    if len(pages) > 1:
+        raise SystemExit(f"{folder.name}/plan has more than one page update plan: {[p.name for p in pages]}")
+    return main[0], (blog[0] if blog else None), (pages[0] if pages else None)
 
 
 def monday(cfg, week):
@@ -259,6 +262,36 @@ def read_blog(path, cfg, tasks):
     return out
 
 
+def read_updates(path, cfg, tasks):
+    """One page to improve per week. "Same task" shares its tick with a plan task; "Part of" keeps its own."""
+    if not path:
+        return []
+    ids = {t["id"] for t in tasks}
+    rows = rows_of(openpyxl.load_workbook(path, data_only=True).worksheets[0])
+    col = {txt(h): i for i, h in enumerate(rows[0])}
+    out = []
+    for r in rows[1:]:
+        g = lambda name: txt(r[col[name]]) if name in col else ""
+        if not g("Page"):
+            continue
+        w = int(float(g("Week")))
+        d = r[col["Update date"]]
+        link, same = g("Plan task"), g("How it links") == "Same task"
+        if link and link not in ids:
+            raise SystemExit(f"{path.name}: week {w} points to plan task '{link}', which does not exist.")
+        changes = [x.strip() for x in g("What to change").split("\n") if x.strip()]
+        out.append({"id": f"{cfg['id']}-page-w{w}", "kind": "page", "from": w, "to": w, "title": g("Page name"), "page": g("Page"),
+                    "date": d.date().isoformat() if isinstance(d, dt.datetime) else monday(cfg, w).isoformat(), "search": g("Main search"),
+                    "also": g("Also aims at"), "why": g("Why this page now"), "evidence": g("Numbers before"), "title_now": g("Title now"),
+                    "new_title": g("New title"), "new_description": g("New description"), "changes": changes if same else [],
+                    "task": link if same else "", "part_of": "" if same else link, "owner": g("Owner"), "status": g("Status") or "To do",
+                    "mode": "Page update", "time": "", "done_when": "", "steps": [] if same else changes})
+    seen = [b["id"] for b in out]
+    if len(seen) != len(set(seen)):
+        raise SystemExit(f"{path.name}: two page updates share the same week.")
+    return out
+
+
 # ---------------------------------------------------------------- data folder
 
 KIND = {"date": "daily", "day": "daily", "top queries": "queries", "query": "queries", "queries": "queries", "top pages": "pages",
@@ -420,6 +453,13 @@ def report(cfg, plan, daily, months, files):
     missing = [s["match"] for s in cfg["kpis"] if not any(s["match"].lower() in k["label"].lower() for k in plan["kpis"])]
     if missing:
         raise SystemExit(f"{cfg['id']}: config.json has targets that are not in the plan: {missing}")
+    for u in plan["updates"]:
+        key = u["page"].rstrip("/")
+        u["history"] = {}
+        for m in sorted(months):
+            hit = [r for r in months[m].get("pages", []) if re.sub(r"^https?://[^/]+", "", r[0]).rstrip("/") == key]
+            if hit and totals.get(m, {}).get("full"):
+                u["history"][m] = agg(hit)
     # Trim after the targets are calculated: the page shows top lists and movers, not all rows.
     for m, d in detail.items():
         for kind in ("queries", "pages"):
@@ -441,9 +481,10 @@ def build():
     index = []
     for p in cfg["projects"]:
         folder = ROOT / "projects" / p["id"]
-        main, blog = plan_files(folder)
+        main, blog, pages = plan_files(folder)
         plan = {"ipg-playbook": read_ipg, "money-map": read_money_map}[p["plan_format"]](main, p)
         plan["blogs"] = read_blog(blog, p, plan["tasks"])
+        plan["updates"] = read_updates(pages, p, plan["tasks"])
         daily, months, files = read_data(folder, p)
         plan["report"] = report(p, plan, daily, months, files)
         meta = {k: p.get(k) for k in ("id", "name", "full_name", "site", "country", "start_date", "start_date_assumed", "click_target")}
@@ -453,7 +494,7 @@ def build():
         (OUT / "data" / f"{p['id']}.json").write_text(json.dumps(plan, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         index.append(meta)
         bad = [f for f in files if not f["ok"]]
-        print(f"{p['name']}: {len(plan['tasks'])} tasks, {sum(len(t['steps']) for t in plan['tasks'])} steps, {len(plan['blogs'])} blogs, "
+        print(f"{p['name']}: {len(plan['tasks'])} tasks, {sum(len(t['steps']) for t in plan['tasks'])} steps, {len(plan['blogs'])} blogs, {len(plan['updates'])} page updates, "
               f"{len(plan['library'])} reference items, {len(files) - len(bad)} data files read, {len(bad)} skipped")
         for f in bad:
             print(f"   {f['name']}: {f['note']}")
