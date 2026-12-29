@@ -1,0 +1,61 @@
+{
+  "title": "SEO Command Centre",
+  "projects": [
+    {
+      "id": "ipg",
+      "name": "IPG",
+      "full_name": "Industrial Pump Group",
+      "site": "industrialpumps.nl",
+      "plan_format": "ipg-playbook",
+      "start_date": "2027-01-04",
+      "country": "Netherlands",
+      "me": "Shubham",
+      "phases": [
+        { "name": "Fix & measure", "from": 1, "to": 4 },
+        { "name": "Build & earn", "from": 5, "to": 9 },
+        { "name": "Scale & prove", "from": 10, "to": 13 }
+      ],
+      "click_target": { "value": 405, "label": "Day-90 target" },
+      "kpis": [
+        { "match": "Google clicks a month", "source": "totals", "value": "clicks", "better": "up", "note": "All Google clicks from the Netherlands" },
+        { "match": "Service-search clicks", "source": "queries", "include": "revisie|reviseren|onderhoud|reparatie|repareren|storing|overhaul", "value": "clicks", "better": "up", "note": "Searches about overhaul, maintenance and repair" },
+        { "match": "Average position", "source": "queries", "include": "^(pomp(en)?[ -]?(revisie|reviseren)|revisie (van )?pomp(en)?)", "value": "position", "better": "down", "note": "Searches that start with pomp revisie, pompen reviseren and similar" },
+        { "match": "Industry-page clicks", "source": "pages", "include": "/pompen/segmenten/", "value": "clicks", "better": "up", "note": "Pages under /pompen/segmenten/" }
+      ],
+      "sections": [
+        { "name": "Homepage", "pattern": "^https?://[^/]+/(en/)?(home)?/?([?#].*)?$" },
+        { "name": "Overhaul (revisie)", "pattern": "/(revisie|overhaul)(/|$|\\?)" },
+        { "name": "Brand pages", "pattern": "/(merken|manufacturers)(/|$)" },
+        { "name": "Pump types", "pattern": "/(pomptypen|pump-types)(/|$)" },
+        { "name": "Applications", "pattern": "/(toepassingen|applications)(/|$)" },
+        { "name": "Industries", "pattern": "/(segmenten|segments)(/|$)" },
+        { "name": "Webshop", "pattern": "/webshop(/|$)" },
+        { "name": "Blog & knowledge", "pattern": "/(nieuws|news|pomp-kenniscentrum|pump-knowledge-center)(/|$)" }
+      ]
+    },
+    {
+      "id": "worldemp",
+      "name": "WorldEmp",
+      "full_name": "WorldEmp",
+      "site": "worldemp.com",
+      "plan_format": "money-map",
+      "start_date": "2027-01-04",
+      "start_date_assumed": true,
+      "country": "Netherlands",
+      "me": "Shubham",
+      "kpis": [
+        { "match": "Non-brand organic clicks", "source": "queries", "exclude": "world ?-?emp|frank korf", "value": "clicks", "better": "up", "note": "Searches without the WorldEmp or Frank Korf name" },
+        { "match": "cluster clicks", "source": "queries", "include": "detacherings?bureau", "value": "clicks", "better": "up", "note": "Searches containing detacheringsbureau" },
+        { "match": "Avg. position", "source": "queries", "include": "detacherings?bureau", "value": "position", "better": "down", "note": "Searches containing detacheringsbureau" },
+        { "match": "solutions pages", "source": "pages", "include": "/(oplossingen|solutions)/[^/]+/[^/?]+", "value": "ctr", "better": "up", "note": "Job-title pages under /oplossingen/ and /solutions/" }
+      ],
+      "sections": [
+        { "name": "Homepage", "pattern": "^https?://[^/]+/((nl|en)/?)?(home)?/?([?#].*)?$" },
+        { "name": "Named experts", "pattern": "(we-connect-direct|expertinterview)" },
+        { "name": "Service pages", "pattern": "/(diensten|services)(/|$)" },
+        { "name": "Job-title pages", "pattern": "/(oplossingen|solutions)(/|$)" },
+        { "name": "Knowledge base", "pattern": "/(kennisbank|knowledge-base)(/|$)" }
+      ]
+    }
+  ]
+}
